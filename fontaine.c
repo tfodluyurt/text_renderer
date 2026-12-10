@@ -47,70 +47,51 @@ void init_rasterized_character(stbtt_fontinfo* font, char c, float scale, raster
     );
 }
 
-void write_text(char* text)
+void write_text(char* text, int text_length)
 {
     float scale = stbtt_ScaleForPixelHeight(&font, 24);
+
     int canvas_width   = 200;
     int canvas_height  = 40;
     int canvas_channel = 1;
-    unsigned char* canvas = (unsigned char*) malloc(sizeof(unsigned char) * canvas_channel * canvas_height * canvas_width);
-    canvas = memset(canvas, 0, sizeof(unsigned char) * canvas_channel * canvas_height * canvas_width);
 
-    int x_offset = 0;
-    int y_offset = 0;
+    unsigned char* canvas = (unsigned char*) calloc(canvas_height * canvas_width, sizeof(unsigned char));
 
+    int x_offset_acc = 0;
+
+    int ascent, descent, line_gap;
+    stbtt_GetFontVMetrics(&font, &ascent, &descent, &line_gap);
     
-    for (int i = 0; i < strlen(text); i++)
+    for (int i = 0; i < text_length; i++)
     {
         rasterized_character rc = { 0 };
         init_rasterized_character(&font, text[i], scale, &rc);
-        y_offset = scale * rc.ascent;
 
-        printf("char: %c\n", text[i]);
-        printf("scale: %f\n", scale);
-        printf("ascent: %d\n", rc.ascent);
-        printf("descent: %d\n", rc.descent);
-        printf("line_gap: %d\n", rc.line_gap);
-        printf("advance_width: %d\n", rc.advance_width);
-        printf("left_side_bearing: %d\n", rc.left_side_bearing);
-        printf("bbx_width: %d\n", rc.bbx_width);
-        printf("bbx_height: %d\n", rc.bbx_height);
-        printf("xoff: %d\n", rc.xoff);
-        printf("yoff: %d\n", rc.yoff);
-        printf("y_offset: %d\n", y_offset);
+        int x_offset = x_offset_acc;
+        int y_offset = scale * rc.ascent;
         
-        printf("\n");
+        x_offset += rc.xoff;
+        y_offset += rc.yoff;
+
         for (int row = 0; row < rc.bbx_height; row++)
         {
-            for (int column = 0; column < rc.bbx_width; column++)
-            printf("%*d ", 5, rc.bitmap[column + row * rc.bbx_width]);
-            
-            printf("\n");
-        }
-        
-        
-        x_offset += rc.left_side_bearing * scale; 
-
-        for (int r = 0; r < rc.bbx_height; r++)
-        {
-            int cv_r = y_offset      - r + rc.yoff + rc.bbx_height;
-            int bm_r = rc.bbx_height - r - 1; 
-            memcpy(&canvas[x_offset + cv_r * canvas_width] , &rc.bitmap[bm_r * rc.bbx_width], rc.bbx_width);
+            for (int col = 0; col < rc.bbx_width; col++)
+            {
+                canvas[x_offset + col  + (y_offset + row) * canvas_width] = rc.bitmap[col + row * rc.bbx_width];
+            }
         }
 
-        x_offset += rc.advance_width * scale;
+        x_offset_acc += rc.advance_width * scale;
 
-        if ((i+1) < strlen(text))
+        if ((i+1) < text_length)
         {
             int kern = stbtt_GetCodepointKernAdvance(
                 &font,
                 text[i],
                 text[i + 1]
             );
-            x_offset += kern * scale;
+            x_offset_acc += kern * scale;
         }
-
-        printf("-----\n");
     }
 
     char* out_file_name = "text.png";
@@ -150,7 +131,8 @@ int main(int argc, char* argv[])
 
     float scale = stbtt_ScaleForPixelHeight(&font, 48);
 
-    write_text("Hello World!g");
+    char* txt = "Hello World!g";
+    write_text(txt, strlen(txt));
     
     free(font_file_content);    
     return 0;
