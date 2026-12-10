@@ -27,7 +27,16 @@ typedef struct
     int yoff;
 } rasterized_character;
 
-void init_rasterized_character(stbtt_fontinfo* font, char c, float scale, rasterized_character* out)
+typedef struct
+{
+    char* text;
+    int   text_length;
+    unsigned char* canvas;
+    int canvas_width;
+    int canvas_height;
+} rasterized_text;
+
+void init_rasterized_character(const stbtt_fontinfo* font, const char c, const float scale, rasterized_character* out)
 {
     if (!out || !font)    return;
 
@@ -45,6 +54,77 @@ void init_rasterized_character(stbtt_fontinfo* font, char c, float scale, raster
         &out->xoff,
         &out->yoff
     );
+}
+
+void rasterize_ascii_text(const stbtt_fontinfo* font, const float scale, const char* text, const int text_length, rasterized_text* out)
+{
+    if (!out)   return;
+
+    // measure canvas dimensions
+    int max_x_offset = 0;
+    int x_offset_acc = 0;
+    int line_count   = 1;
+
+    int ascent, descent, line_gap;
+    stbtt_GetFontVMetrics(font, &ascent, &descent, &line_gap);
+    
+    for (int i = 0; i < text_length; i++)
+    {
+        rasterized_character rc = { 0 };
+        init_rasterized_character(font, text[i], scale, &rc);
+
+        int x_offset = x_offset_acc;
+        int y_offset = scale * rc.ascent;
+        
+        x_offset += rc.xoff;
+        y_offset += rc.yoff;
+
+        if (text[i] == '\n')
+        {
+            line_count++;
+            if (x_offset > max_x_offset)
+                max_x_offset = x_offset;
+
+            x_offset_acc = 0;
+        }
+        else if (text[i] == '\t')
+        {
+            // below * 4
+        }
+        else 
+        {
+            for (int row = 0; row < rc.bbx_height; row++)
+            {
+                for (int col = 0; col < rc.bbx_width; col++)
+                {
+                    int dst_canvas = x_offset + col  + (y_offset + row) * out->canvas_width;
+                    int dst_bitmap = col + row * rc.bbx_width;
+
+                    if (out->canvas)
+                        if (dst_canvas < out->canvas_height * out->canvas_width)
+                            out->canvas[dst_canvas] = rc.bitmap[dst_bitmap];
+                }
+            }
+            
+            x_offset_acc += rc.advance_width * scale;
+            
+            if ((i+1) < text_length)
+            {
+                int kern = stbtt_GetCodepointKernAdvance(
+                    font,
+                    text[i],
+                    text[i + 1]
+                );
+                x_offset_acc += kern * scale;
+            }
+        }
+    }
+    
+    out->canvas_width  = x_offset_acc;
+    out->canvas_height = line_count * scale * (ascent - descent + line_gap);
+    out->text_length   = text_length;
+    out->text          = (char*) malloc(sizeof(char) * text_length);
+    strncpy(out->text, text, text_length);
 }
 
 void write_text(char* text, int text_length)
@@ -127,13 +207,29 @@ int main(int argc, char* argv[])
         return 1;
     }
     printf("post init font...\n");
-    printf("loaded %d glyphs.", font.numGlyphs);
+    printf("loaded %d glyphs.\n", font.numGlyphs);
 
-    float scale = stbtt_ScaleForPixelHeight(&font, 48);
+    float scale = stbtt_ScaleForPixelHeight(&font, 24);
 
     char* txt = "Hello World!g";
     write_text(txt, strlen(txt));
-    
+
+    rasterized_text rt = { 0 };
+    rasterize_ascii_text(&font, scale, txt, strlen(txt), &rt);
+
+    printf("rt.width:  %d\n", rt.canvas_width);
+    printf("rt.height: %d\n", rt.canvas_height);
+
+    rt.canvas = (unsigned char*) calloc(rt.canvas_width * rt.canvas_height, sizeof(unsigned char));
+    rt.text   = (char*)          calloc(rt.text_length, sizeof(char));
+
+    rasterize_ascii_text(&font, scale, txt, strlen(txt), &rt);
+
+    char* out_file_name = "rt.png";
+    stbi_write_png(out_file_name, rt.canvas_width, rt.canvas_height, 1, rt.canvas, 0);
+
+    free(rt.canvas);
+    free(rt.text);
     free(font_file_content);    
     return 0;
 }
