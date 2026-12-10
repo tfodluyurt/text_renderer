@@ -1,5 +1,6 @@
 #include <stdio.h>
 #include <stdint.h>
+#include <uchar.h>
 
 #define STB_IMAGE_IMPLEMENTATION
 #include "stb_image.h"
@@ -24,14 +25,14 @@ typedef struct
 
 typedef struct
 {
-    char* text;
-    int   text_length;
+    int            text_length;
+    char32_t*      text;
+    int            canvas_width;
+    int            canvas_height;
     unsigned char* canvas;
-    int canvas_width;
-    int canvas_height;
 } rasterized_text;
 
-void init_rasterized_character(const stbtt_fontinfo* font, const char c, const float scale, rasterized_character* out)
+void init_rasterized_character(const stbtt_fontinfo* font, const char32_t c, const float scale, rasterized_character* out)
 {
     if (!out || !font)    return;
 
@@ -50,7 +51,7 @@ void init_rasterized_character(const stbtt_fontinfo* font, const char c, const f
     );
 }
 
-void rasterize_ascii_text(const stbtt_fontinfo* font, const float scale, const char* text, const int text_length, rasterized_text* out)
+void rasterize_text(const stbtt_fontinfo* font, const float scale, const char32_t* text, rasterized_text* out)
 {
     if (!out)   return;
 
@@ -62,9 +63,14 @@ void rasterize_ascii_text(const stbtt_fontinfo* font, const float scale, const c
     int ascent, descent, line_gap;
     stbtt_GetFontVMetrics(font, &ascent, &descent, &line_gap);
     
-    for (int i = 0; i < text_length; i++) {
-        //printf("c: %c\n", text[i]);
+    out->text_length = 0;
+    for (int i = 0; text[i] != '\0'; i++) {
+        //printf("c: %d\n", text[i]);
 
+        if (text[i] == '\0')
+            break;
+        
+        out->text_length++;
         if (text[i] == '\n') {
             line_count++;
             if (x_offset_acc > max_x_offset)
@@ -72,10 +78,6 @@ void rasterize_ascii_text(const stbtt_fontinfo* font, const float scale, const c
 
             x_offset_acc = 0;
         }
-        /*else if (text[i] == '\t')
-        {
-            // below * 4
-        }*/
         else {
             rasterized_character rc = { 0 };
             init_rasterized_character(font, text[i], scale, &rc);
@@ -103,7 +105,7 @@ void rasterize_ascii_text(const stbtt_fontinfo* font, const float scale, const c
             
             x_offset_acc += rc.advance_width * scale;
             
-            if ((i+1) < text_length) {
+            if (text[i+1] != '\0') {
                 int kern = stbtt_GetCodepointKernAdvance(
                     font,
                     text[i],
@@ -127,9 +129,7 @@ void rasterize_ascii_text(const stbtt_fontinfo* font, const float scale, const c
     //printf("loop completed\n");
     out->canvas_width  = max_x_offset;
     out->canvas_height = line_count * scale * (ascent - descent + line_gap);
-    out->text_length   = text_length;
-    out->text          = (char*) malloc(sizeof(char) * text_length);
-    strncpy(out->text, text, text_length);
+    wcscpy_s((wchar_t*)out->text, out->text_length, (wchar_t*)text);
 }
 
 int main(int argc, char* argv[])
@@ -163,17 +163,17 @@ int main(int argc, char* argv[])
 
     float scale = stbtt_ScaleForPixelHeight(&font, 48);
 
-    char* txt = "Turkun\nFurkan\nOdluyurt!";
+    char32_t * txt = U"Türkun\nFurkan\nOdluyurt!\nüçşğĞŞŞÜÜÜÜÜÜÜÜÜÜÜÜÖ";
     rasterized_text rt = { 0 };
-    rasterize_ascii_text(&font, scale, txt, strlen(txt), &rt);
+    rasterize_text(&font, scale, txt, &rt);
 
     printf("rt.width:  %d\n", rt.canvas_width);
     printf("rt.height: %d\n", rt.canvas_height);
 
     rt.canvas = (unsigned char*) calloc(rt.canvas_width * rt.canvas_height, sizeof(unsigned char));
-    rt.text   = (char*)          calloc(rt.text_length, sizeof(char));
+    rt.text   = (char32_t*)      calloc(rt.text_length, sizeof(char32_t));
 
-    rasterize_ascii_text(&font, scale, txt, strlen(txt), &rt);
+    rasterize_text(&font, scale, txt, &rt);
 
     char* out_file_name = "rt.png";
     stbi_write_png(out_file_name, rt.canvas_width, rt.canvas_height, 1, rt.canvas, 0);
