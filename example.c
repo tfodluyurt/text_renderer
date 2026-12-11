@@ -172,6 +172,19 @@ void overlay_text_to_image(rasterized_text* text, int x, int y, unsigned char* i
     }
 }
 
+void copy_ROI(unsigned char* src, int src_w, int src_h, int src_c, int roi_x, int roi_y, int roi_w, int roi_h)
+{
+    unsigned char* roi = (unsigned char*) malloc(sizeof(unsigned char) * roi_w * roi_h * src_c);
+
+    for (int row = 0; row < roi_h; row++)
+    {
+        memcpy(&roi[row * roi_w * src_c], &src[(roi_y + row) * src_w * src_c + roi_x * src_c], sizeof(unsigned char) * roi_w * src_c);
+    }
+
+    stbi_write_jpg("roi.jpg", roi_w, roi_h, src_c, roi, 90);
+    free(roi);
+}
+
 int main(int argc, char* argv[])
 {
     FILE* font_file = fopen("Robot.ttf", "rb");
