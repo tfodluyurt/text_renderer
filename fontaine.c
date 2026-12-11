@@ -132,27 +132,39 @@ void rasterize_text(const stbtt_fontinfo* font, const float scale, const char32_
     wcscpy_s((wchar_t*)out->text, out->text_length, (wchar_t*)text);
 }
 
-void overlay_text_to_image(rasterized_text* text, int x, int y, unsigned char* img, int img_w, int img_h)
+void overlay_text_to_image(rasterized_text* text, int x, int y, unsigned char* img, int img_w, int img_h, int img_c, int rgb)
 {
     for (int row = 0; row < text->canvas_height; row++) 
     {
         for (int column = 0; column < text->canvas_width; column++) 
         {
             int dst_txt_x = column;
-            int dst_txt_y = row * text->canvas_width;
+            int dst_txt_y = row;
 
-            if (0 <= dst_txt_x < text->canvas_width && 0 <= dst_txt_y < text->canvas_height) 
+            if (0 <= dst_txt_x && dst_txt_x < text->canvas_width && 0 <= dst_txt_y && dst_txt_y < text->canvas_height) 
             {
-                int dst_txt = dst_txt_x + dst_txt_y;
+                int dst_txt = dst_txt_x + dst_txt_y * text->canvas_width;
                 if (text->canvas[dst_txt] != 0) 
                 {
+                    // printf("pxl: %x\n", text->canvas[dst_txt]);
                     int dst_img_x = column + x;
-                    int dst_img_y = (row + y) * img_w;
+                    int dst_img_y = row    + y;
 
-                    if (0 <= dst_img_x < img_w && 0 <= dst_img_y < img_h)
+                    if (0 <= dst_img_x && dst_img_x < img_w && 0 <= dst_img_y && dst_img_y < img_h)
                     {
-                        int dst_img   = dst_img_x + dst_img_y;
-                        img[dst_img] = text->canvas[dst_txt];
+                        int dst_img   = (dst_img_x + dst_img_y * img_w) * img_c;
+                        //printf("dst_img: %d\n", dst_img);
+
+                        if (img_c == 1)
+                            img[dst_img] = text->canvas[dst_txt];
+                        else if (img_c > 2)
+                        {
+                            unsigned char alpha = text->canvas[dst_txt];
+
+                            img[dst_img]     = ((alpha * ((rgb >> 16) & 0xFF)) + (255 - alpha) * img[dst_img])     / 255;
+                            img[dst_img + 1] = ((alpha * ((rgb >> 8 ) & 0xFF)) + (255 - alpha) * img[dst_img + 1]) / 255;
+                            img[dst_img + 2] = ((alpha * ( rgb        & 0xFF)) + (255 - alpha) * img[dst_img + 2]) / 255;
+                        }
                     }
                 }
             }
@@ -211,12 +223,28 @@ int main(int argc, char* argv[])
     int img_c = 1;
     unsigned char* img = (unsigned char*) calloc(img_c * img_h * img_w, sizeof(unsigned char));
     
-    overlay_text_to_image(&rt, 60, 10, img, img_w, img_h);
+    overlay_text_to_image(&rt, 60, 10, img, img_w, img_h, img_c, 0);
     out_file_name = "overlay.png";
     stbi_write_png(out_file_name, img_w, img_h, img_c, img, 0);
 
+    int img_3c = 3;
+    unsigned char* img_3channel = (unsigned char*) calloc(img_3c * img_h * img_w, sizeof(unsigned char));
+    
+    overlay_text_to_image(&rt, 60, 10, img_3channel, img_w, img_h, img_3c, 0x00DBFF);
+    out_file_name = "overlay_3channel.png";
+    stbi_write_png(out_file_name, img_w, img_h, img_3c, img_3channel, 0);
+
+    int w, h, c;
+    unsigned char* file_content = stbi_load("test.jpg", &w, &h, &c, 0);
+    overlay_text_to_image(&rt, 60, 10, file_content, w, h, c, 0x00DBFF);
+    out_file_name = "overlay_test.png";
+    stbi_write_png(out_file_name, w, h, c, file_content, 0);
+
+    free(img);
+    free(img_3channel);
     free(rt.canvas);
     free(rt.text);
-    free(font_file_content);    
+    free(font_file_content);  
+    stbi_image_free(file_content);  
     return 0;
 }
