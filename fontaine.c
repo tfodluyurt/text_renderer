@@ -132,9 +132,37 @@ void rasterize_text(const stbtt_fontinfo* font, const float scale, const char32_
     wcscpy_s((wchar_t*)out->text, out->text_length, (wchar_t*)text);
 }
 
+void overlay_text_to_image(rasterized_text* text, int x, int y, unsigned char* img, int img_w, int img_h)
+{
+    for (int row = 0; row < text->canvas_height; row++) 
+    {
+        for (int column = 0; column < text->canvas_width; column++) 
+        {
+            int dst_txt_x = column;
+            int dst_txt_y = row * text->canvas_width;
+
+            if (0 <= dst_txt_x < text->canvas_width && 0 <= dst_txt_y < text->canvas_height) 
+            {
+                int dst_txt = dst_txt_x + dst_txt_y;
+                if (text->canvas[dst_txt] != 0) 
+                {
+                    int dst_img_x = column + x;
+                    int dst_img_y = (row + y) * img_w;
+
+                    if (0 <= dst_img_x < img_w && 0 <= dst_img_y < img_h)
+                    {
+                        int dst_img   = dst_img_x + dst_img_y;
+                        img[dst_img] = text->canvas[dst_txt];
+                    }
+                }
+            }
+        }
+    }
+}
+
 int main(int argc, char* argv[])
 {
-    FILE* font_file = fopen("DejaVuSans.ttf", "rb");
+    FILE* font_file = fopen("Robot.ttf", "rb");
     if (!font_file) {
         printf("failed to load font file!\n");
         exit(1);
@@ -177,6 +205,15 @@ int main(int argc, char* argv[])
 
     char* out_file_name = "rt.png";
     stbi_write_png(out_file_name, rt.canvas_width, rt.canvas_height, 1, rt.canvas, 0);
+
+    int img_w = 600;
+    int img_h = 400;
+    int img_c = 1;
+    unsigned char* img = (unsigned char*) calloc(img_c * img_h * img_w, sizeof(unsigned char));
+    
+    overlay_text_to_image(&rt, 60, 10, img, img_w, img_h);
+    out_file_name = "overlay.png";
+    stbi_write_png(out_file_name, img_w, img_h, img_c, img, 0);
 
     free(rt.canvas);
     free(rt.text);
