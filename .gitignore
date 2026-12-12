@@ -1,10 +1,7 @@
-out/
 build/
 .vs/
 .vscode/
 
 example
 *.exe
-*.jpg
-*.png
 *.ttf

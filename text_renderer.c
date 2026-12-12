@@ -81,7 +81,7 @@ void rasterize_text(const stbtt_fontinfo* font, const float scale, const char32_
             
             x_offset_acc += rc.advance_width * scale;
             
-            if (text[i+1] != '\0' && text[i + 1] == '\n') {
+            if (text[i+1] != '\0' && text[i + 1] != '\n') {
                 int kern = stbtt_GetCodepointKernAdvance(
                     font,
                     text[i],
