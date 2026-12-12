@@ -14,5 +14,5 @@ text_Rendere.h is based on stb_image.h, stb_image_write.h & stb_trutype.h and ha
 
 # Build Example
 
-$ $CC example.c -o example
+$ $CC example.c text_renderer.c -o example
 $ ./example <font-file>

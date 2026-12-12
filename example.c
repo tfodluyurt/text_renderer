@@ -37,7 +37,7 @@ int main(int argc, char* argv[])
 
     char* out_file_name = "out/rendered_text.png";
     stbi_write_png(out_file_name, rendered_text.canvas_width, rendered_text.canvas_height, 1, rendered_text.canvas, 0);
-    
+
     // example 2, place text on a greyscale image
     int img_w = 700;
     int img_h = 200;

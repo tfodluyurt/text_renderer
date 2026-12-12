@@ -1,0 +1,151 @@
+#include "text_renderer.h"
+
+void init_rasterized_character(const stbtt_fontinfo* font, const char32_t c, const float scale, bool render_bitmap, rasterized_character* out)
+{
+    if (!out || !font)    return;
+
+    out->character = c;
+    stbtt_GetCodepointHMetrics(font, c, &out->advance_width, &out->left_side_bearing);
+
+    if (render_bitmap)
+        out->bitmap = stbtt_GetCodepointBitmap(
+            font,
+            scale,
+            scale,
+            c,
+            &out->bbx_width,
+            &out->bbx_height,
+            &out->xoff,
+            &out->yoff
+        );
+    else
+    {
+        int x_temp = 0;
+        int y_temp = 0;        
+        stbtt_GetCodepointBitmapBox(font, c, scale, scale, &out->xoff, &out->yoff, &x_temp, &y_temp);
+
+        out->bbx_width  = x_temp - out->xoff;
+        out->bbx_height = y_temp - out->yoff;
+    }
+}
+
+void rasterize_text(const stbtt_fontinfo* font, const float scale, const char32_t* text, rasterized_text* out)
+{
+    if (!out)   return;
+
+    // measure canvas dimensions
+    float max_x_offset = 0;
+    float x_offset_acc = 0;
+    int   line_count   = 1;
+
+    int ascent, descent, line_gap;
+    stbtt_GetFontVMetrics(font, &ascent, &descent, &line_gap);
+    
+    int i = 0;
+    for (i = 0; text[i] != '\0'; i++) {
+        if (text[i] == '\0')
+            break;
+        
+        if (text[i] == '\n') {
+            line_count++;
+            if (x_offset_acc > max_x_offset)
+                max_x_offset = x_offset_acc;
+
+            x_offset_acc = 0;
+        }
+        else {
+            bool render_glyph_bitmap = out->canvas != NULL;
+            rasterized_character rc = { 0 };
+            init_rasterized_character(font, text[i], scale, render_glyph_bitmap, &rc);
+
+            float x_offset = x_offset_acc;
+            x_offset += rc.xoff;
+
+            int y_offset = (line_count -1 ) * scale * (ascent - descent + line_gap);
+            y_offset += scale * ascent;
+            y_offset += rc.yoff;
+            
+            for (int row = 0; row < rc.bbx_height; row++) {
+                for (int col = 0; col < rc.bbx_width; col++) {
+                    int dst_canvas_x = roundf(x_offset) + col;
+                    int dst_canvas_y = y_offset + row;
+                    int dst_canvas   = dst_canvas_x + dst_canvas_y * out->canvas_width;
+                    int dst_bitmap   = col + row * rc.bbx_width;
+
+                    if (out->canvas)
+                        if (0 <= dst_canvas_x && dst_canvas_x < out->canvas_width &&
+                                0 <= dst_canvas_y && dst_canvas_y < out->canvas_height)
+                            out->canvas[dst_canvas] = rc.bitmap[dst_bitmap];
+                }
+            }
+            
+            x_offset_acc += rc.advance_width * scale;
+            
+            if (text[i+1] != '\0' && text[i + 1] == '\n') {
+                int kern = stbtt_GetCodepointKernAdvance(
+                    font,
+                    text[i],
+                    text[i + 1]
+                );
+                x_offset_acc += kern * scale;
+            }
+
+            if (render_glyph_bitmap && rc.bitmap)
+                stbtt_FreeBitmap(rc.bitmap, NULL);
+        }
+
+        if (x_offset_acc > max_x_offset)
+            max_x_offset = x_offset_acc;
+    }
+
+    out->text_length   = i + 1;
+    out->canvas_width  = max_x_offset;
+    out->canvas_height = line_count * scale * (ascent - descent + line_gap);
+
+    if (out->text)
+        memcpy(out->text, text, out->text_length * sizeof(char32_t));
+}
+
+void overlay_text_to_image(rasterized_text* text, int x, int y, unsigned char* img, int img_w, int img_h, int img_c, int rgb)
+{
+    if (img_c != 1 && img_c != 3)
+    {
+        printf("Unsupported number of channels!\n");
+        return;
+    }
+
+    for (int row = 0; row < text->canvas_height; row++) 
+    {
+        for (int column = 0; column < text->canvas_width; column++) 
+        {
+            int dst_txt_x = column;
+            int dst_txt_y = row;
+
+            if (0 <= dst_txt_x && dst_txt_x < text->canvas_width && 0 <= dst_txt_y && dst_txt_y < text->canvas_height) 
+            {
+                int dst_txt = dst_txt_x + dst_txt_y * text->canvas_width;
+                if (text->canvas[dst_txt] != 0) 
+                {
+                    int dst_img_x = column + x;
+                    int dst_img_y = row    + y;
+
+                    if (0 <= dst_img_x && dst_img_x < img_w && 0 <= dst_img_y && dst_img_y < img_h)
+                    {
+                        int dst_img   = (dst_img_x + dst_img_y * img_w) * img_c;
+
+                        if (img_c == 1)
+                            img[dst_img] = text->canvas[dst_txt];
+                        else if (img_c == 3)
+                        {
+                            unsigned char alpha = text->canvas[dst_txt];
+
+                            img[dst_img]     = ((alpha * ((rgb >> 16) & 0xFF)) + (255 - alpha) * img[dst_img])     / 255;
+                            img[dst_img + 1] = ((alpha * ((rgb >> 8 ) & 0xFF)) + (255 - alpha) * img[dst_img + 1]) / 255;
+                            img[dst_img + 2] = ((alpha * ( rgb        & 0xFF)) + (255 - alpha) * img[dst_img + 2]) / 255;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
