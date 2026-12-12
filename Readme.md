@@ -4,7 +4,6 @@ text_Rendere.h is based on stb_image.h, stb_image_write.h & stb_trutype.h and ha
  - render a unicode string to bitmap
 
    - '\n' is supported as newline
-
    - renderer function can return bitmap size required before rendering
 
  - overlay text bitmap 
@@ -14,5 +13,7 @@ text_Rendere.h is based on stb_image.h, stb_image_write.h & stb_trutype.h and ha
 
 # Build Example
 
+```bash
 $ $CC example.c text_renderer.c -o example
 $ ./example <font-file>
+```
