@@ -11,7 +11,12 @@
 
 int main(int argc, char* argv[])
 {
-    FILE* font_file = fopen("Robot.ttf", "rb");
+    if (argc != 2)
+    {
+        printf("Usage: example <font-file>\n");
+        exit(1);
+    }
+    FILE* font_file = fopen(argv[1], "rb");
     if (!font_file) {
         printf("failed to load font file!\n");
         exit(1);
@@ -72,7 +77,7 @@ int main(int argc, char* argv[])
     stbi_write_png(out_file_name, img_w, img_h, img_3c, img_3channel, 0);
 
     int w, h, c;
-    unsigned char* file_content = stbi_load("test.jpg", &w, &h, &c, 0);
+    unsigned char* file_content = stbi_load("assets/test.jpg", &w, &h, &c, 0);
     overlay_text_to_image(&rt, 60, 10, file_content, w, h, c, 0x00DBFF);
     out_file_name = "overlay_test.png";
     stbi_write_png(out_file_name, w, h, c, file_content, 0);

@@ -91,8 +91,8 @@ void rasterize_text(const stbtt_fontinfo* font, const float scale, const char32_
             for (int row = 0; row < rc.bbx_height; row++) {
                 for (int col = 0; col < rc.bbx_width; col++) {
                     int dst_canvas_x = x_offset + col;
-                    int dst_canvas_y = (y_offset + row) * out->canvas_width;
-                    int dst_canvas   = dst_canvas_x + dst_canvas_y;
+                    int dst_canvas_y = y_offset + row;
+                    int dst_canvas   = dst_canvas_x + dst_canvas_y * out->canvas_width;
                     int dst_bitmap   = col + row * rc.bbx_width;
 
                     if (out->canvas)
