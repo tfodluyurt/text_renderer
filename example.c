@@ -9,6 +9,8 @@
 #define STB_TRUETYPE_IMPLEMENTATION
 #include "stb_truetype.h"
 
+unsigned char* load_font(stbtt_fontinfo* font, const char* font_file_name);
+
 int main(int argc, char* argv[])
 {
     if (argc != 2)
@@ -16,77 +18,82 @@ int main(int argc, char* argv[])
         printf("Usage: example <font-file>\n");
         exit(1);
     }
-    FILE* font_file = fopen(argv[1], "rb");
+
+    stbtt_fontinfo font;
+    unsigned char* font_file_content = load_font(&font, argv[1]);
+    
+    // example 1, basic rendering of Unicode text to bitmap
+    // rasterize_text is 2 step function! if canvas is NULL in the out argument
+    // function calculates the required width & height and returns without rendering any bitmap.
+    // The reason is by calculating required memory beforehand, one can suplly custom allocators
+    float scale = stbtt_ScaleForPixelHeight(&font, 30);
+    char32_t * txt = U"Lorem ipsum dolor sit amet,\nconsectetur adipiscing elit.";
+    rasterized_text rendered_text = { 0 };
+
+    rasterize_text(&font, scale, txt, &rendered_text);
+    rendered_text.canvas = (unsigned char*) calloc(rendered_text.canvas_width * rendered_text.canvas_height, sizeof(unsigned char));
+    rendered_text.text   = (char32_t*)      calloc(rendered_text.text_length, sizeof(char32_t));
+    rasterize_text(&font, scale, txt, &rendered_text);
+
+    char* out_file_name = "out/rendered_text.png";
+    stbi_write_png(out_file_name, rendered_text.canvas_width, rendered_text.canvas_height, 1, rendered_text.canvas, 0);
+    
+    // example 2, place text on a greyscale image
+    int img_w = 700;
+    int img_h = 200;
+    int img_c = 1;
+    unsigned char* img = (unsigned char*) calloc(img_c * img_h * img_w, sizeof(unsigned char));
+    
+    overlay_text_to_image(
+        &rendered_text, 60, 10,     // text and  X,Y coordinates to place the text
+        img, img_w, img_h, img_c,   // base image and its' dimensions
+        0                           // pizel color but not used for single channel images
+    );
+    out_file_name = "out/overlay_greyscale.png";
+    stbi_write_png(out_file_name, img_w, img_h, img_c, img, 0);
+
+    // example 3, read a colored jpeg image and place rendered text with alpha blending
+    int w, h, c;
+    unsigned char* file_content = stbi_load("assets/test.jpg", &w, &h, &c, 0);
+    overlay_text_to_image(
+        &rendered_text, 100, 520,   // text and  X,Y coordinates to place the text
+        file_content, w, h, c,      // base image and its' dimensions
+        0x00DBFF                    // pizel color of the text
+    );
+    out_file_name = "out/overlay_test.png";
+    stbi_write_png(out_file_name, w, h, c, file_content, 0);
+
+    // cleanup 
+    free(img);
+    free(rendered_text.canvas);
+    free(rendered_text.text);
+    stbi_image_free(file_content);  
+    free(font_file_content);  
+    return 0;
+}
+
+unsigned char* load_font(stbtt_fontinfo* font, const char* font_file_name)
+{
+    FILE* font_file = fopen(font_file_name, "rb");
     if (!font_file) {
         printf("failed to load font file!\n");
         exit(1);
     }
-
+    
     fseek(font_file, 0L, SEEK_END);
     long int font_file_size = ftell(font_file);
     rewind(font_file);
-
-    printf("file size: %ld\n", font_file_size);
-
+    
     unsigned char* font_file_content = malloc(font_file_size);
     fread(font_file_content, 1, font_file_size, font_file);
     fclose(font_file);
     
-    printf("initializing font...\n");
-    stbtt_fontinfo font;
-
-    if (!stbtt_InitFont(&font, font_file_content, 0)) {
+    if (!stbtt_InitFont(font, font_file_content, 0)) {
         printf("Failed to initialize font!\n");
         free(font_file_content);
-        return 1;
+        exit(1);
     }
-    printf("post init font...\n");
-    printf("loaded %d glyphs.\n", font.numGlyphs);
 
-    float scale = stbtt_ScaleForPixelHeight(&font, 48);
-
-    char32_t * txt = U"Türkun\nFurkan\nOdluyurt!\nüçşğĞŞŞÜÜÜÜÜÜÜÜÜÜÜÜÖ";
-    rasterized_text rt = { 0 };
-    rasterize_text(&font, scale, txt, &rt);
-
-    printf("rt.width:  %d\n", rt.canvas_width);
-    printf("rt.height: %d\n", rt.canvas_height);
-
-    rt.canvas = (unsigned char*) calloc(rt.canvas_width * rt.canvas_height, sizeof(unsigned char));
-    rt.text   = (char32_t*)      calloc(rt.text_length, sizeof(char32_t));
-
-    rasterize_text(&font, scale, txt, &rt);
-
-    char* out_file_name = "rt.png";
-    stbi_write_png(out_file_name, rt.canvas_width, rt.canvas_height, 1, rt.canvas, 0);
-
-    int img_w = 600;
-    int img_h = 400;
-    int img_c = 1;
-    unsigned char* img = (unsigned char*) calloc(img_c * img_h * img_w, sizeof(unsigned char));
-    
-    overlay_text_to_image(&rt, 60, 10, img, img_w, img_h, img_c, 0);
-    out_file_name = "overlay.png";
-    stbi_write_png(out_file_name, img_w, img_h, img_c, img, 0);
-
-    int img_3c = 3;
-    unsigned char* img_3channel = (unsigned char*) calloc(img_3c * img_h * img_w, sizeof(unsigned char));
-    
-    overlay_text_to_image(&rt, 60, 10, img_3channel, img_w, img_h, img_3c, 0x00DBFF);
-    out_file_name = "overlay_3channel.png";
-    stbi_write_png(out_file_name, img_w, img_h, img_3c, img_3channel, 0);
-
-    int w, h, c;
-    unsigned char* file_content = stbi_load("assets/test.jpg", &w, &h, &c, 0);
-    overlay_text_to_image(&rt, 60, 10, file_content, w, h, c, 0x00DBFF);
-    out_file_name = "overlay_test.png";
-    stbi_write_png(out_file_name, w, h, c, file_content, 0);
-
-    free(img);
-    free(img_3channel);
-    free(rt.canvas);
-    free(rt.text);
-    free(font_file_content);  
-    stbi_image_free(file_content);  
-    return 0;
+    printf("loaded %d glyphs.\n", font->numGlyphs);
+    return font_file_content;
 }

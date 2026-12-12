@@ -5,6 +5,7 @@
 #include <stdint.h>
 #include <uchar.h>
 #include <string.h>
+#include <stdbool.h>
 
 #include "stb_image.h"
 #include "stb_image_write.h"
@@ -12,7 +13,7 @@
 
 typedef struct
 {
-    char character;
+    char32_t character;
     unsigned char* bitmap;
     int advance_width;
     int left_side_bearing;
@@ -31,23 +32,33 @@ typedef struct
     unsigned char* canvas;
 } rasterized_text;
 
-void init_rasterized_character(const stbtt_fontinfo* font, const char32_t c, const float scale, rasterized_character* out)
+void init_rasterized_character(const stbtt_fontinfo* font, const char32_t c, const float scale, bool render_bitmap, rasterized_character* out)
 {
     if (!out || !font)    return;
 
     out->character = c;
     stbtt_GetCodepointHMetrics(font, c, &out->advance_width, &out->left_side_bearing);
 
-    out->bitmap = stbtt_GetCodepointBitmap(
-        font,
-        scale,
-        scale,
-        c,
-        &out->bbx_width,
-        &out->bbx_height,
-        &out->xoff,
-        &out->yoff
-    );
+    if (render_bitmap)
+        out->bitmap = stbtt_GetCodepointBitmap(
+            font,
+            scale,
+            scale,
+            c,
+            &out->bbx_width,
+            &out->bbx_height,
+            &out->xoff,
+            &out->yoff
+        );
+    else
+    {
+        int x_temp = 0;
+        int y_temp = 0;        
+        stbtt_GetCodepointBitmapBox(font, c, scale, scale, &out->xoff, &out->yoff, &x_temp, &y_temp);
+
+        out->bbx_width  = x_temp - out->xoff;
+        out->bbx_height = y_temp - out->yoff;
+    }
 }
 
 void rasterize_text(const stbtt_fontinfo* font, const float scale, const char32_t* text, rasterized_text* out)
@@ -64,7 +75,6 @@ void rasterize_text(const stbtt_fontinfo* font, const float scale, const char32_
     
     out->text_length = 0;
     for (int i = 0; text[i] != '\0'; i++) {
-        //printf("c: %d\n", text[i]);
 
         if (text[i] == '\0')
             break;
@@ -78,8 +88,9 @@ void rasterize_text(const stbtt_fontinfo* font, const float scale, const char32_
             x_offset_acc = 0;
         }
         else {
+            bool render_glyph_bitmap = out->canvas != NULL;
             rasterized_character rc = { 0 };
-            init_rasterized_character(font, text[i], scale, &rc);
+            init_rasterized_character(font, text[i], scale, render_glyph_bitmap, &rc);
 
             int x_offset = x_offset_acc;
             x_offset += rc.xoff;
@@ -96,15 +107,15 @@ void rasterize_text(const stbtt_fontinfo* font, const float scale, const char32_
                     int dst_bitmap   = col + row * rc.bbx_width;
 
                     if (out->canvas)
-                        if (0 < dst_canvas_x && dst_canvas_x < out->canvas_width &&
-                                0 < dst_canvas_y && dst_canvas_y < out->canvas_height)
+                        if (0 <= dst_canvas_x && dst_canvas_x < out->canvas_width &&
+                                0 <= dst_canvas_y && dst_canvas_y < out->canvas_height)
                             out->canvas[dst_canvas] = rc.bitmap[dst_bitmap];
                 }
             }
             
             x_offset_acc += rc.advance_width * scale;
             
-            if (text[i+1] != '\0') {
+            if (text[i+1] != '\0' && text[i] == '\n') {
                 int kern = stbtt_GetCodepointKernAdvance(
                     font,
                     text[i],
@@ -112,27 +123,30 @@ void rasterize_text(const stbtt_fontinfo* font, const float scale, const char32_
                 );
                 x_offset_acc += kern * scale;
             }
+
+            if (render_glyph_bitmap && rc.bitmap)
+                stbtt_FreeBitmap(rc.bitmap, NULL);
         }
 
         if (x_offset_acc > max_x_offset)
             max_x_offset = (int)x_offset_acc;
-
-        //printf("x_offset:     %d\n", x_offset);
-        //printf("x_offset_acc: %d\n", x_offset_acc);
-        //printf("max_x_offset: %d\n", max_x_offset);
-        //printf("y_offset:     %d\n", y_offset);
     }
 
-    
-    
-    //printf("loop completed\n");
     out->canvas_width  = max_x_offset;
     out->canvas_height = line_count * scale * (ascent - descent + line_gap);
-    wcscpy_s((wchar_t*)out->text, out->text_length, (wchar_t*)text);
+
+    if (out->text)
+        memcpy(out->text, text, out->text_length * sizeof(char32_t));
 }
 
 void overlay_text_to_image(rasterized_text* text, int x, int y, unsigned char* img, int img_w, int img_h, int img_c, int rgb)
 {
+    if (img_c != 1 && img_c != 3)
+    {
+        printf("Unsupported number of channels!\n");
+        return;
+    }
+
     for (int row = 0; row < text->canvas_height; row++) 
     {
         for (int column = 0; column < text->canvas_width; column++) 
@@ -154,7 +168,7 @@ void overlay_text_to_image(rasterized_text* text, int x, int y, unsigned char* i
 
                         if (img_c == 1)
                             img[dst_img] = text->canvas[dst_txt];
-                        else if (img_c > 2)
+                        else if (img_c == 3)
                         {
                             unsigned char alpha = text->canvas[dst_txt];
 
@@ -168,19 +182,5 @@ void overlay_text_to_image(rasterized_text* text, int x, int y, unsigned char* i
         }
     }
 }
-
-void copy_ROI(unsigned char* src, int src_w, int src_h, int src_c, int roi_x, int roi_y, int roi_w, int roi_h)
-{
-    unsigned char* roi = (unsigned char*) malloc(sizeof(unsigned char) * roi_w * roi_h * src_c);
-
-    for (int row = 0; row < roi_h; row++)
-    {
-        memcpy(&roi[row * roi_w * src_c], &src[(roi_y + row) * src_w * src_c + roi_x * src_c], sizeof(unsigned char) * roi_w * src_c);
-    }
-
-    stbi_write_jpg("roi.jpg", roi_w, roi_h, src_c, roi, 90);
-    free(roi);
-}
-
 
 #endif
